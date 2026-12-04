@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import Link from "next/link"; // ✅ Added this import
 import { toast } from "sonner";
 import { Loader2, Search, History, Trash2, Filter } from "lucide-react";
 import {
@@ -12,8 +13,11 @@ import {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 function formatDate(iso) {
   return new Date(iso).toLocaleString("en-GB", {
-    day: "2-digit", month: "short", year: "numeric",
-    hour: "2-digit", minute: "2-digit",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
   });
 }
 
@@ -32,6 +36,7 @@ export default function AdminReadingAttemptsPage() {
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
   const search = searchParams.get("q") || "";
   const band = searchParams.get("band") || "";
+  const limit = searchParams.get("limit") || "10";
 
   const [attempts, setAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +51,7 @@ export default function AdminReadingAttemptsPage() {
         page,
         q: search || undefined,
         band: band || undefined,
-        limit: 20,
+        limit: limit,
       });
       if (data.success) {
         setAttempts(data.attempts || []);
@@ -57,7 +62,7 @@ export default function AdminReadingAttemptsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, band]);
+  }, [page, search, band, limit]);
 
   useEffect(() => {
     fetchAttempts();
@@ -73,8 +78,8 @@ export default function AdminReadingAttemptsPage() {
         else params.set(key, value);
       });
 
-      // If search or band changes, reset page to 1
-      if (updates.q !== undefined || updates.band !== undefined) {
+      // If search, band, or limit changes, reset page to 1
+      if (updates.q !== undefined || updates.band !== undefined || updates.limit !== undefined) {
         params.delete("page");
       }
 
@@ -89,8 +94,7 @@ export default function AdminReadingAttemptsPage() {
       await adminDeleteReadingAttempt(deleteId);
       setAttempts((prev) => prev.filter((a) => a._id !== deleteId));
       toast.success("Attempt deleted");
-      // Refresh to get correct count
-      fetchAttempts();
+      fetchAttempts(); // Refresh to get correct count
     } catch (err) {
       toast.error("Failed to delete attempt");
     } finally {
@@ -100,7 +104,7 @@ export default function AdminReadingAttemptsPage() {
 
   const bands = ["4.0", "4.5", "5.0", "5.5", "6.0", "6.5", "7.0", "7.5", "8.0", "8.5", "9.0"];
 
-  // ── Pagination Links (keeps active filters) ──────────────────────────────
+  // ── Pagination Links ─────────────────────────────────────────────────────
   const createPageLink = (newPage) => {
     const params = new URLSearchParams(searchParams.toString());
     if (newPage === 1) params.delete("page");
@@ -156,6 +160,18 @@ export default function AdminReadingAttemptsPage() {
               ))}
             </select>
           </div>
+
+          {/* Limit Selector (For Testing Pagination) */}
+          <select
+            value={limit}
+            onChange={(e) => updateParams({ limit: e.target.value })}
+            className="w-full cursor-pointer rounded-full border border-line bg-paper-raised py-2.5 px-4 font-sans text-sm text-ink focus:border-indigo-deep focus:outline-none sm:w-32"
+          >
+            <option value="10">10 / page</option>
+            <option value="20">20 / page</option>
+            <option value="50">50 / page</option>
+            <option value="1">1 / page (Test)</option>
+          </select>
         </div>
       </div>
 
@@ -250,16 +266,21 @@ export default function AdminReadingAttemptsPage() {
 
             {meta.totalPages > 1 && (
               <div className="flex items-center gap-1">
-                <Link
-                  href={createPageLink(page - 1)}
-                  aria-disabled={page === 1}
-                  className={`flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium transition-colors ${
-                    page === 1 ? "pointer-events-none opacity-40" : "text-ink hover:border-gold hover:text-gold"
-                  }`}
-                >
-                  ‹ Prev
-                </Link>
+                {/* Prev Button */}
+                {page > 1 ? (
+                  <Link
+                    href={createPageLink(page - 1)}
+                    className="flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium text-ink transition-colors hover:border-gold hover:text-gold"
+                  >
+                    ‹ Prev
+                  </Link>
+                ) : (
+                  <span className="flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium text-muted opacity-40">
+                    ‹ Prev
+                  </span>
+                )}
 
+                {/* Page Numbers */}
                 {getPageNumbers().map((num, idx) =>
                   num === "..." ? (
                     <span key={`e-${idx}`} className="select-none px-2 text-sm text-muted">…</span>
@@ -278,15 +299,19 @@ export default function AdminReadingAttemptsPage() {
                   )
                 )}
 
-                <Link
-                  href={createPageLink(page + 1)}
-                  aria-disabled={page === meta.totalPages}
-                  className={`flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium transition-colors ${
-                    page === meta.totalPages ? "pointer-events-none opacity-40" : "text-ink hover:border-gold hover:text-gold"
-                  }`}
-                >
-                  Next ›
-                </Link>
+                {/* Next Button */}
+                {page < meta.totalPages ? (
+                  <Link
+                    href={createPageLink(page + 1)}
+                    className="flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium text-ink transition-colors hover:border-gold hover:text-gold"
+                  >
+                    Next ›
+                  </Link>
+                ) : (
+                  <span className="flex h-9 items-center justify-center rounded-lg border border-line bg-paper-raised px-3 text-sm font-medium text-muted opacity-40">
+                    Next ›
+                  </span>
+                )}
               </div>
             )}
           </div>
