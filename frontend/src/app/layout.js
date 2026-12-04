@@ -5,11 +5,9 @@ import { GoogleTagManager } from "@next/third-parties/google";
 
 // ── Fonts ─────────────────────────────────────────────────────────────
 const fraunces = Fraunces({
-  variable: "--font-fraunces",
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
   display: "swap",
+  variable: "--font-fraunces",
 });
 
 const inter = Inter({

@@ -9,7 +9,11 @@ const app = express();
 
 app.use(
   cors({
-    origin: ["http://localhost:3000", "https://actual-ielts.strixdevs.com"],
+    origin: [
+      "http://localhost:3000",
+      "https://actual-ielts.strixdevs.com",
+      "https://actual-ielts-questions.vercel.app",
+    ],
     credentials: true,
   }),
 );

@@ -70,7 +70,7 @@ export const getAllPassages = (params = {}) =>
 
 export const getDuplicatePassages = () => API.get("/admin/passages/duplicates");
 
-export const adminGetAllReadingAttempts = () =>
-  API.get("/admin/reading/reading-attempts");
 export const adminDeleteReadingAttempt = (id) =>
   API.delete(`/admin/reading/reading-attempts/${id}`);
+export const adminGetAllReadingAttempts = (params = {}) =>
+  API.get("/admin/reading/reading-attempts", { params });

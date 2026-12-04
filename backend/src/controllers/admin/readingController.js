@@ -139,20 +139,63 @@ exports.deleteReadingTest = async (req, res) => {
   res.json({ message: "Deleted", success: true });
 };
 
-// Get all attempts for the Admin Panel
+// src/controllers/admin/readingController.js
+
 exports.adminGetAllAttempts = async (req, res) => {
   try {
-    const attempts = await ReadingAttempt.find()
-      .sort({ submittedAt: -1 })
-      .lean();
+    const {
+      q = "",
+      band,
+      page = 1,
+      limit = 20,
+    } = req.query;
 
-    res.json({ success: true, attempts });
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const skip = (pageNum - 1) * pageSize;
+
+    const filter = {};
+
+    // Search by name, email, or test title
+    if (q.trim()) {
+      const safe = q.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rx = new RegExp(safe, "i");
+      filter.$or = [
+        { userName: rx },
+        { userEmail: rx },
+        { testTitle: rx },
+      ];
+    }
+
+    // Filter by Band
+    if (band) {
+      filter.band = band;
+    }
+
+    const [attempts, total] = await Promise.all([
+      ReadingAttempt.find(filter)
+        .sort({ submittedAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .lean(),
+      ReadingAttempt.countDocuments(filter),
+    ]);
+
+    res.json({
+      success: true,
+      attempts,
+      pagination: {
+        page: pageNum,
+        limit: pageSize,
+        total,
+        totalPages: Math.ceil(total / pageSize),
+      },
+    });
   } catch (err) {
     console.error("[adminGetAllAttempts]", err);
     res.status(500).json({ success: false, message: err.message });
   }
 };
-
 // Optional: Delete an attempt
 exports.adminDeleteAttempt = async (req, res) => {
   try {
