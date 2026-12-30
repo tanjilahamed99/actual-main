@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Loader2, BookOpen, X } from "lucide-react";
@@ -66,8 +66,16 @@ const MainWritingPage = ({ testId, test }) => {
   const submitted = phase === "done";
   const { split, containerRef, onMouseDown } = useDivider(48);
 
-  const { initModule, startModule, saveAllAnswers, submitModule } =
-    useModuleTestStore();
+  const {
+    getSession,
+    initModule,
+    startModule,
+    saveAllAnswers,
+    submitModule,
+    resetModule,
+  } = useModuleTestStore();
+  const startedAtRef = useRef(null);
+  const submittingRef = useRef(false);
 
   const {
     highlights,
@@ -97,7 +105,25 @@ const MainWritingPage = ({ testId, test }) => {
   useEffect(() => {
     if (!test?.testNumber) return;
     initModule("writing", testId, test?.title ?? `Writing Test ${testId}`);
-  }, [testId, test?.testNumber, test?.title, initModule]);
+
+    // Bring back an unfinished essay after a refresh or closed tab
+    const session = getSession("writing", testId);
+    if (["in-progress", "time-up"].includes(session?.status) && session.startedAt) {
+      startedAtRef.current = session.startedAt;
+      setAnswers((current) => current.map((_, i) => session.answers?.[`part_${i + 1}`] ?? ""));
+      setTimeLeft(Math.max(0, TOTAL_SEC - Math.floor((Date.now() - session.startedAt) / 1000)));
+      setPhase("test");
+      toast.info("Your unfinished essay has been restored.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testId, test?.testNumber]);
+
+  // Save the draft on this device while typing
+  useEffect(() => {
+    if (phase !== "test") return;
+    saveAllAnswers("writing", testId, answerPayload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answers, phase]);
 
   useEffect(() => {
     if (phase !== "test") return;
@@ -105,28 +131,20 @@ const MainWritingPage = ({ testId, test }) => {
       handleConfirm();
       return;
     }
-    const id = setInterval(() => setTimeLeft((t) => t - 1), 1000);
+    const id = setInterval(() => {
+      const used = Math.floor((Date.now() - startedAtRef.current) / 1000);
+      setTimeLeft(Math.max(0, TOTAL_SEC - used));
+    }, 1000);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, timeLeft]);
 
   useEffect(() => setPromptOpen(false), [activePart]);
 
-  const handleForcedExit = useCallback(async () => {
-    saveAllAnswers("writing", testId, answerPayload);
-    submitModule("writing", testId);
-    setPhase("done");
-    setTimeout(() => router.push("/writing"), 2000);
-  }, [answerPayload, saveAllAnswers, submitModule, testId, router]);
-
-  const { guardedPush } = useExitGuard({
-    active: guardActive,
-    onConfirmExit: handleForcedExit,
-    message:
-      "Your test is in progress. Leaving now will auto-submit your current answers.",
-  });
-
+  // Returns true once the essay is safely submitted
   const handleConfirm = async () => {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
     setShowConfirm(false);
     setSubmitting(true);
 
@@ -158,7 +176,8 @@ const MainWritingPage = ({ testId, test }) => {
         toast.error(msg);
       }
       setSubmitting(false);
-      return;
+      submittingRef.current = false;
+      return false;
     }
 
     setPhase("done");
@@ -166,7 +185,20 @@ const MainWritingPage = ({ testId, test }) => {
     submitModule("writing", testId);
     setShowResult(true);
     setSubmitting(false);
+    submittingRef.current = false;
+    return true;
   };
+
+  const handleForcedExit = async () => {
+    if (await handleConfirm()) router.push("/writing");
+  };
+
+  const { guardedPush } = useExitGuard({
+    active: guardActive,
+    onConfirmExit: handleForcedExit,
+    message:
+      "Your test is in progress. Leaving now will submit your current answers.",
+  });
 
   const handleResultDone = () => {
     setShowResult(false);
@@ -184,7 +216,11 @@ const MainWritingPage = ({ testId, test }) => {
   };
 
   const handleStart = () => {
+    resetModule("writing", testId);
     startModule("writing", testId);
+    startedAtRef.current = Date.now();
+    setAnswers(PARTS.map(() => ""));
+    setTimeLeft(TOTAL_SEC);
     setPhase("test");
   };
 
@@ -722,4 +758,4 @@ const MainWritingPage = ({ testId, test }) => {
   );
 };
 
-export default MainWritingPage;
+export default MainWritingPage;

@@ -17,14 +17,16 @@ import {
 } from "@/actions/writing";
 
 const CRITERIA = ["TA", "CC", "LR", "GRA"];
-const CRITERIA_LABELS = {
-  TA: "Task Achievement",
-  CC: "Coherence & Cohesion",
-  LR: "Lexical Resource",
-  GRA: "Grammar Range & Accuracy",
-};
+// 0, 0.5, 1 ... 9
+const BANDS = Array.from({ length: 19 }, (_, i) => i / 2);
 
-const BANDS = [0, 1, 2, 3, 4, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9];
+// IELTS rule: Task 2 counts twice as much as Task 1
+const overallOf = (marks) => {
+  if (!marks.length || marks.some((m) => typeof m.overallBand !== "number")) return null;
+  const weight = (m) => (m.partIndex === 1 ? 2 : 1);
+  const total = marks.reduce((sum, m) => sum + m.overallBand * weight(m), 0);
+  return Math.round((total / marks.reduce((sum, m) => sum + weight(m), 0)) * 2) / 2;
+};
 
 export default function MarkAttemptPage() {
   const { id } = useParams();
@@ -35,7 +37,7 @@ export default function MarkAttemptPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
-  // marks[partIndex][criteria] = { band, comment }
+  // one entry per part: { partIndex, overallBand, feedback }
   const [marks, setMarks] = useState([]);
   const [generalFeedback, setGeneralFeedback] = useState("");
 
@@ -47,28 +49,12 @@ export default function MarkAttemptPage() {
         if (!a) throw new Error("Not found");
         setAttempt(a);
 
-        const existing = Array.isArray(a.marks) && a.marks.length > 0
-          ? a.marks
-          : a.answers.map((ans, i) => ({
-              partIndex: i,
-              TA: { band: null, comment: "" },
-              CC: { band: null, comment: "" },
-              LR: { band: null, comment: "" },
-              GRA: { band: null, comment: "" },
-              overallBand: null,
-              feedback: "",
-            }));
-
-        // normalize marks array length to match answers
-        const normalized = a.answers.map((_, i) => existing[i] ?? {
-          partIndex: i,
-          TA: { band: null, comment: "" },
-          CC: { band: null, comment: "" },
-          LR: { band: null, comment: "" },
-          GRA: { band: null, comment: "" },
+        const normalized = a.answers.map((_, i) => ({
           overallBand: null,
           feedback: "",
-        });
+          ...a.marks?.[i],
+          partIndex: i,
+        }));
 
         setMarks(normalized);
         setGeneralFeedback(a.generalFeedback ?? "");
@@ -80,69 +66,37 @@ export default function MarkAttemptPage() {
     })();
   }, [id]);
 
-  const updateCriterion = (partIdx, criterion, patch) => {
-    setMarks((prev) =>
-      prev.map((m, i) =>
-        i === partIdx
-          ? { ...m, [criterion]: { ...m[criterion], ...patch } }
-          : m,
-      ),
-    );
-  };
-
   const updatePart = (partIdx, patch) => {
     setMarks((prev) =>
       prev.map((m, i) => (i === partIdx ? { ...m, ...patch } : m)),
     );
   };
 
-  const autoComputePartBand = (m) => {
-    const bands = CRITERIA.map((c) => m[c]?.band).filter(
-      (b) => typeof b === "number",
+  // A new band replaces any old four-criteria scores for that part
+  const setBand = (partIdx, value) => {
+    setMarks((prev) =>
+      prev.map((m, i) => {
+        if (i !== partIdx) return m;
+        const next = { ...m, overallBand: value === "" ? null : Number(value) };
+        for (const c of CRITERIA) delete next[c];
+        return next;
+      }),
     );
-    if (bands.length < 4) return null;
-    const avg = bands.reduce((s, b) => s + b, 0) / bands.length;
-    return Math.round(avg * 2) / 2;
   };
+
+  const overall = overallOf(marks);
 
   const handleSave = async () => {
     setError(null);
-
-    // basic validation
-    for (let i = 0; i < marks.length; i++) {
-      const m = marks[i];
-      const missing = CRITERIA.filter(
-        (c) => typeof m[c]?.band !== "number",
-      );
-      if (missing.length > 0) {
-        setError(
-          `Please score all four criteria for Part ${i + 1} (missing: ${missing.join(", ")}).`,
-        );
-        return;
-      }
+    const missing = marks.findIndex((m) => typeof m.overallBand !== "number");
+    if (missing >= 0) {
+      setError(`Please choose a band for Part ${missing + 1}.`);
+      return;
     }
 
     setSaving(true);
     try {
-      // compute per-part overall band
-      const normalized = marks.map((m) => {
-        const perPart = autoComputePartBand(m);
-        return { ...m, overallBand: perPart };
-      });
-
-      // overall = average of part overallBands
-      const overalls = normalized
-        .map((m) => m.overallBand)
-        .filter((n) => typeof n === "number");
-      const overallBand = overalls.length
-        ? Math.round((overalls.reduce((s, b) => s + b, 0) / overalls.length) * 2) / 2
-        : null;
-
-      await markWritingAttempt(id, {
-        marks: normalized,
-        overallBand,
-        generalFeedback,
-      });
+      await markWritingAttempt(id, { marks, generalFeedback });
 
       toast.success("Marks saved");
       router.push("/admin/writing/attempts");
@@ -220,7 +174,6 @@ export default function MarkAttemptPage() {
       {/* Parts */}
       {attempt.answers.map((ans, i) => {
         const m = marks[i] ?? {};
-        const partBand = autoComputePartBand(m);
 
         return (
           <section
@@ -240,7 +193,7 @@ export default function MarkAttemptPage() {
                 </span>
               </div>
               <span className="rounded-full bg-indigo-deep/10 px-3 py-1 font-mono text-xs font-semibold text-indigo-deep">
-                Part band: {partBand != null ? partBand : "—"}
+                Part band: {m.overallBand ?? "—"}
               </span>
             </div>
 
@@ -268,68 +221,49 @@ export default function MarkAttemptPage() {
 
               {/* Right — marking form */}
               <div className="space-y-4">
-                {CRITERIA.map((c) => (
-                  <div key={c} className="space-y-1.5">
-                    <label className="flex items-center justify-between font-sans text-xs font-semibold text-ink">
-                      <span>
-                        {c} — {CRITERIA_LABELS[c]}
-                      </span>
-                      <select
-                        value={m[c]?.band ?? ""}
-                        onChange={(e) =>
-                          updateCriterion(i, c, {
-                            band:
-                              e.target.value === ""
-                                ? null
-                                : Number(e.target.value),
-                          })
-                        }
-                        className="rounded-md border border-line bg-paper px-2 py-1 font-mono text-xs"
-                      >
-                        <option value="">—</option>
-                        {BANDS.map((b) => (
-                          <option key={b} value={b}>
-                            {b}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <textarea
-                      value={m[c]?.comment ?? ""}
-                      onChange={(e) =>
-                        updateCriterion(i, c, { comment: e.target.value })
-                      }
-                      rows={2}
-                      placeholder={`Comment on ${CRITERIA_LABELS[c]}…`}
-                      className="w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-[12.5px] text-ink outline-none focus:border-indigo-deep"
-                    />
-                  </div>
-                ))}
-
-                <div className="space-y-1.5">
-                  <label className="block font-sans text-xs font-semibold text-ink">
-                    Overall feedback for this part
-                  </label>
+                <label className="block space-y-1.5 font-sans text-xs font-semibold text-ink">
+                  Band for Part {i + 1}
+                  <select
+                    value={m.overallBand ?? ""}
+                    onChange={(e) => setBand(i, e.target.value)}
+                    className="block w-full rounded-md border border-line bg-paper px-3 py-2.5 font-mono text-sm"
+                  >
+                    <option value="">Choose band</option>
+                    {BANDS.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1.5 font-sans text-xs font-semibold text-ink">
+                  Comment (optional)
                   <textarea
                     value={m.feedback ?? ""}
-                    onChange={(e) =>
-                      updatePart(i, { feedback: e.target.value })
-                    }
-                    rows={3}
-                    placeholder="General comment, strengths, next steps…"
-                    className="w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-[12.5px] text-ink outline-none focus:border-indigo-deep"
+                    onChange={(e) => updatePart(i, { feedback: e.target.value })}
+                    rows={5}
+                    placeholder="Strengths and next steps…"
+                    className="block w-full resize-y rounded-md border border-line bg-paper px-3 py-2 text-[12.5px] font-normal text-ink outline-none focus:border-indigo-deep"
                   />
-                </div>
+                </label>
               </div>
             </div>
           </section>
         );
       })}
 
+      <section className="flex items-center justify-between rounded-2xl border border-line bg-paper-raised p-5">
+        <div>
+          <p className="font-sans text-sm font-semibold text-ink">Overall band</p>
+          <p className="text-xs text-muted">Calculated for you. Part 2 counts twice.</p>
+        </div>
+        <span className="font-display text-3xl text-ink">{overall ?? "—"}</span>
+      </section>
+
       {/* General feedback */}
       <section className="rounded-2xl border border-line bg-paper-raised p-5">
         <label className="mb-2 block font-sans text-sm font-semibold text-ink">
-          General feedback (visible to the student)
+          Overall comment (optional, the student sees it)
         </label>
         <textarea
           value={generalFeedback}

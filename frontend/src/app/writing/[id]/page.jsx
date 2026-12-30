@@ -319,6 +319,9 @@ export default function WritingTestPage() {
                     <div className="bg-paper p-5">
                       {mark ? (
                         <>
+                          {/* Older marks have four criteria; new ones have one band */}
+                          {["TA", "CC", "LR", "GRA"].some((c) => mark[c]?.band != null) && (
+                            <>
                           <p className="mb-3 font-mono text-[10px] uppercase tracking-wider text-muted">
                             Criteria
                           </p>
@@ -338,6 +341,8 @@ export default function WritingTestPage() {
                               </div>
                             ))}
                           </div>
+                            </>
+                          )}
 
                           {/* Criterion comments */}
                           {["TA", "CC", "LR", "GRA"].some(
@@ -359,6 +364,11 @@ export default function WritingTestPage() {
                               )}
                             </div>
                           )}
+
+                          {!mark.feedback &&
+                            !["TA", "CC", "LR", "GRA"].some((c) => mark[c]?.band != null) && (
+                              <p className="font-sans text-[12px] text-muted">No comment for this part.</p>
+                            )}
 
                           {/* Per-part feedback */}
                           {mark.feedback && (

@@ -60,7 +60,7 @@ function avatarStyle(id) {
 
 // ─── Update User Modal ──────────────────────────────────────────────────────
 function UpdateUserModal({ user, onClose, onSuccess }) {
-  const [name, setName] = useState(user.name);
+  const [name, setName] = useState(user.fullName ?? "");
   const [email, setEmail] = useState(user.email);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,7 +75,7 @@ function UpdateUserModal({ user, onClose, onSuccess }) {
       const { data } = await adminUpdateUser(user._id, payload);
       if (data.success) {
         toast.success("User updated successfully!");
-        onSuccess({ ...user, name, email }); // Update the UI list
+        onSuccess({ ...user, fullName: name, email }); // Update the UI list
         onClose();
       }
     } catch (err) {
@@ -247,11 +247,11 @@ function UserRow({ user, index, onApprove, onReject, onDelete, onEdit }) {
           <div
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-xs font-medium shadow-sm ${avatarStyle(user._id)}`}
           >
-            {getInitials(user.name)}
+            {getInitials(user.fullName || user.email)}
           </div>
           <div className="min-w-0">
             <p className="truncate font-sans text-sm font-medium text-ink">
-              {user.name}
+              {user.fullName}
             </p>
             <p className="truncate font-mono text-[11px] text-muted">
               {user.email}
@@ -312,7 +312,7 @@ function UserRow({ user, index, onApprove, onReject, onDelete, onEdit }) {
               onClick={() => onReject(user._id)}
               className="rounded-full bg-paper px-3 py-1.5 font-sans text-xs font-semibold text-muted transition-colors duration-150 hover:text-ink"
             >
-              Revoke
+              Remove access
             </button>
           )}
 
@@ -399,8 +399,8 @@ export default function AdminUsersPage() {
     const matchFilter = filter === "all" || u.status === filter;
     const matchSearch =
       !search ||
-      u.name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase());
+      ((u.fullName ?? "").toLowerCase()).includes(search.toLowerCase()) ||
+      ((u.email ?? "").toLowerCase()).includes(search.toLowerCase());
     return matchFilter && matchSearch;
   });
 
@@ -416,6 +416,8 @@ export default function AdminUsersPage() {
       try {
         const { data } = await adminDeleteUser(userId);
         if (data.success) {
+          if (data.emailSent === false) toast.warning("Deleted, but the email could not be sent.");
+          else toast.success("User deleted and emailed");
           setUsers((prev) => prev.filter((u) => u._id !== userId));
         }
       } catch (error) {
@@ -426,6 +428,8 @@ export default function AdminUsersPage() {
       try {
         const { data } = await adminUpdateUserStatus(userId, newStatus);
         if (data.success) {
+          if (data.emailSent === false) toast.warning("Saved, but the email could not be sent.");
+          else if (data.emailSent) toast.success("Saved and email sent");
           setUsers((prev) =>
             prev.map((u) =>
               u._id === userId ? { ...u, status: newStatus } : u,
@@ -453,12 +457,20 @@ export default function AdminUsersPage() {
       confirmLabel: "Yes, approve",
       tone: "sage",
     },
-    reject: {
-      title: "Reject this user?",
-      message: "Their access will be revoked or denied.",
-      confirmLabel: "Yes, reject",
-      tone: "clay",
-    },
+    reject:
+      users.find((u) => u._id === confirm?.userId)?.status === "approved"
+        ? {
+            title: "Remove this student's access?",
+            message: "Their access ends now and we email them to say so.",
+            confirmLabel: "Yes, remove access",
+            tone: "clay",
+          }
+        : {
+            title: "Reject this user?",
+            message: "They will not get access, and we email them to say so.",
+            confirmLabel: "Yes, reject",
+            tone: "clay",
+          },
     delete: {
       title: "Delete this user?",
       message: "This action is permanent and cannot be undone.",
@@ -634,4 +646,4 @@ export default function AdminUsersPage() {
       </div>
     </div>
   );
-}
+}

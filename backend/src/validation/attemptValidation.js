@@ -10,14 +10,15 @@ const submitAttemptSchema = z.object({
     .array(
       z.object({
         partIndex: z.number(),
-        label: z.string(),
-        prompt: z.string().optional(),
+        label: z.string().max(100),
+        prompt: z.string().max(5000).optional(),
         minWords: z.number().optional(),
-        answer: z.string(),
+        answer: z.string().max(20000),
         wordCount: z.number().optional(),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(2),
 });
 
 // ── Admin → PUT /api/admin/writing/attempts/:id/mark ──
@@ -34,14 +35,13 @@ const markPartSchema = z.object({
   CC: criterionSchema,
   LR: criterionSchema,
   GRA: criterionSchema,
-  overallBand: z.number().min(0).max(9).nullable().optional(),
-  feedback: z.string().optional(),
+  overallBand: z.number().min(0).max(9).multipleOf(0.5), // the part band
+  feedback: z.string().max(5000).optional(),
 });
 
 const markAttemptSchema = z.object({
-  marks: z.array(markPartSchema).min(1),
-  overallBand: z.number().min(0).max(9).nullable().optional(),
+  marks: z.array(markPartSchema).min(1).max(2),
   generalFeedback: z.string().optional(),
 });
 
-module.exports = { submitAttemptSchema, markAttemptSchema };
+module.exports = { submitAttemptSchema, markAttemptSchema };

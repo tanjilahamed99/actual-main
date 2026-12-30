@@ -1,4 +1,5 @@
 const WritingTest = require("../../models/WritingTest");
+const { escapeRegex, fail } = require("../../utils/common");
 
 // GET /api/writing
 // Query params:
@@ -10,13 +11,14 @@ const WritingTest = require("../../models/WritingTest");
 exports.getAllPublishedWritingTests = async (req, res) => {
   try {
     const {
-      q = "",
+      q: rawQ = "",
       kind = "",
       priority = "",
       page = "1",
       limit = "12",
     } = req.query;
 
+    const q = String(rawQ);
     const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 12));
     const skip = (pageNum - 1) * limitNum;
@@ -29,7 +31,7 @@ exports.getAllPublishedWritingTests = async (req, res) => {
     }
 
     if (q.trim()) {
-      const rx = new RegExp(q.trim(), "i");
+      const rx = new RegExp(escapeRegex(q.trim().slice(0, 100)), "i");
       filter.$or = [
         { title: rx },
         { "parts.prompt": rx },
@@ -78,7 +80,7 @@ exports.getAllPublishedWritingTests = async (req, res) => {
       filters: { q, kind, priority },
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -92,6 +94,6 @@ exports.getPublishedWritingTest = async (req, res) => {
     if (!test) return res.status(404).json({ message: "Not found" });
     res.json({ success: true, test });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
-};
+};

@@ -37,7 +37,6 @@ export default function TestDetailPage() {
   return (
     <div>
       <ReadingMainPage
-        ANSWER_KEY={test.answers}
         // ✅ Pass testNumber so Zustand uses "1" instead of "65f1..."
         testId={String(test.testNumber)}
         ReadingPassage={test.questions}

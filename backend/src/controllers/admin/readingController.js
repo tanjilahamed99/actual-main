@@ -1,3 +1,4 @@
+const { fail } = require("../../utils/common");
 const { default: mongoose } = require("mongoose");
 const ReadingTest = require("../../models/ReadingTest");
 const { readingTestPayloadSchema } = require("../../validation/validation");
@@ -24,15 +25,17 @@ exports.createReadingTest = async (req, res) => {
     const test = await ReadingTest.create(parsed.data);
     res.status(201).json({ success: true, test });
   } catch (err) {
-    res.status(500).json({
-      message: "Failed to create reading test",
-      error: err.message,
-    });
+    fail(res, err);
   }
 };
 
 exports.updateReadingTest = async (req, res) => {
   const parsed = readingTestPayloadSchema.partial().safeParse(req.body);
+  if (parsed.success) {
+    for (const key of Object.keys(parsed.data)) {
+      if (!(key in req.body)) delete parsed.data[key];
+    }
+  }
   if (!parsed.success) {
     return res.status(400).json({
       message: "Invalid payload",
@@ -46,7 +49,7 @@ exports.updateReadingTest = async (req, res) => {
   }
 
   const test = await ReadingTest.findOneAndUpdate({ testNumber: req.params.id }, parsed.data, {
-    new: true,
+    returnDocument: "after",
   });
   
   if (!test) return res.status(404).json({ message: "Not found" });
@@ -87,7 +90,10 @@ exports.getAllPublishedReadingTest = async (req, res) => {
       filter.$or = orClauses;
     }
 
-    const sortObj = { [sort]: order === "desc" ? -1 : 1 };
+    const sortField = ["testNumber", "title", "status", "priority", "updatedAt", "createdAt"].includes(sort)
+      ? sort
+      : "testNumber";
+    const sortObj = { [sortField]: order === "desc" ? -1 : 1 };
 
     const [tests, total] = await Promise.all([
       ReadingTest.find(filter)
@@ -115,7 +121,7 @@ exports.getAllPublishedReadingTest = async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -193,7 +199,7 @@ exports.adminGetAllAttempts = async (req, res) => {
     });
   } catch (err) {
     console.error("[adminGetAllAttempts]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 // Optional: Delete an attempt
@@ -202,6 +208,6 @@ exports.adminDeleteAttempt = async (req, res) => {
     await ReadingAttempt.findByIdAndDelete(req.params.id);
     res.json({ success: true, message: "Deleted" });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
-};
+};

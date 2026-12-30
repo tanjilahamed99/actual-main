@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useModuleTestStore, useTestStore } from "@/features/Useteststore";
+import { useModuleTestStore } from "@/features/Useteststore";
 import IntroModal from "@/components/Test/IntroModal";
 import {
   PassageContent,
@@ -16,19 +16,21 @@ import {
   RestoreAnswersPopup,
 } from "@/components/Test/Reading/ReadingAllComponents";
 import { BottomNav } from "@/components/Test/BottomNav";
+import { toast } from "sonner";
 import { useExitGuard } from "@/hooks/Useexitguard";
 import Image from "next/image";
 import { sendGTMEvent } from "@next/third-parties/google";
 import { saveReadingAttemptToDB } from "@/actions/test";
 
 const TOTAL_SEC = 60 * 60;
+const EMPTY_KEY = {};
 const fmt = (s) =>
   `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
 export default function ReadingMainPage({
   testId,
   ReadingPassage,
-  ANSWER_KEY,
+  ANSWER_KEY: localAnswerKey, // demo tests only
   testType,
   title,
   demo = false,
@@ -37,6 +39,11 @@ export default function ReadingMainPage({
   const [activePassage, setActivePassage] = useState(0);
   const [vals, setVals] = useState({});
   const [timeLeft, setTimeLeft] = useState(TOTAL_SEC);
+  const startedAtRef = useRef(null);
+  const submittingRef = useRef(false);
+  // For real tests the server sends the key only after submission
+  const [serverKey, setServerKey] = useState(null);
+  const ANSWER_KEY = localAnswerKey ?? serverKey ?? EMPTY_KEY;
   const [showResult, setShowResult] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileTab, setMobileTab] = useState("passage");
@@ -44,8 +51,14 @@ export default function ReadingMainPage({
   const submitted = phase === "done";
   const { split, setSplit, containerRef, onMouseDown } = useDivider(50);
   const router = useRouter();
-  const { getSession, initModule, startModule, saveAllAnswers, submitModule } =
-    useModuleTestStore();
+  const {
+    getSession,
+    initModule,
+    startModule,
+    saveAllAnswers,
+    submitModule,
+    resetModule,
+  } = useModuleTestStore();
   const [showRestorePrompt, setShowRestorePrompt] = useState(false);
   const [savedAnswers, setSavedAnswers] = useState({});
   const [isReviewMode, setIsReviewMode] = useState(false);
@@ -56,53 +69,46 @@ export default function ReadingMainPage({
     setIsReviewMode(true); // Enables the "Answer Badges" on the passage
   }, []);
 
+  // Offer to continue a test that was started but never submitted
   useEffect(() => {
-    const stringId = String(testId);
-
-    // Get the saved session
-    const session = getSession("reading", stringId);
-
-    // If they have answers saved, show the prompt
-    if (session?.answers && Object.keys(session.answers).length > 0) {
-      setSavedAnswers(session.answers);
+    const id = String(testId);
+    initModule("reading", id, `Reading Test ${id}`);
+    const session = getSession("reading", id);
+    if (session?.status === "in-progress" || session?.status === "time-up") {
+      setSavedAnswers(session.answers ?? {});
       setShowRestorePrompt(true);
     }
-
-    initModule("reading", stringId, `Reading Test ${stringId}`);
   }, [testId, getSession, initModule]);
 
-  useEffect(() => {
-    // Get the saved session for this specific test
-    const session = getSession("reading", String(testId));
+  const beginTest = (startedAt) => {
+    startedAtRef.current = startedAt;
+    setTimeLeft(Math.max(0, TOTAL_SEC - Math.floor((Date.now() - startedAt) / 1000)));
+    setPhase("test");
+  };
 
-    // If they have answers saved, show the prompt
-    if (session?.answers && Object.keys(session.answers).length > 0) {
-      setSavedAnswers(session.answers);
-      setShowRestorePrompt(true);
-    }
-
-    initModule("reading", String(testId), `Reading Test ${testId}`);
-  }, [testId, getSession, initModule]);
+  const startFresh = () => {
+    const id = String(testId);
+    resetModule("reading", id);
+    startModule("reading", id);
+    setShowRestorePrompt(false);
+    setVals({});
+    beginTest(Date.now());
+  };
 
   const handleRestore = () => {
     const formattedVals = {};
     Object.entries(savedAnswers).forEach(([key, value]) => {
-      // The key is "question_1", we split by "_" and take the last part "1"
-      const qNum = key.split("_").pop();
-      formattedVals[qNum] = value;
+      // "question_1" -> "1"
+      formattedVals[key.split("_").pop()] = value;
     });
-
     setVals(formattedVals);
     setShowRestorePrompt(false);
-
-    if (phase === "intro") {
-      startModule("reading", String(testId));
-      setPhase("test");
-    }
+    beginTest(getSession("reading", String(testId))?.startedAt ?? Date.now());
   };
 
   const handleDiscard = () => {
     setSavedAnswers({});
+    resetModule("reading", String(testId));
     setShowRestorePrompt(false);
   };
 
@@ -129,35 +135,15 @@ export default function ReadingMainPage({
     dismiss,
   } = useHighlightsAndNotes();
 
-  const handleForcedExit = useCallback(async () => {
-    const formattedAnswers = {};
-    Object.entries(vals).forEach(([qNum, answer]) => {
-      formattedAnswers[`question_${qNum}`] = answer;
-    });
-    saveAllAnswers("reading", testId, formattedAnswers);
-    submitModule("reading", testId);
-    setPhase("done");
-
-    if (testType === "demo") {
-      return router.push(`/demo`);
-    } else {
-      router.push(`/reading`);
-    }
-  }, [vals, saveAllAnswers, testId, router]);
-
-  const { guardedPush } = useExitGuard({
-    active: guardActive,
-    onConfirmExit: handleForcedExit,
-    message:
-      "Your Reading test is in progress. Leaving now will auto-submit your current answers.",
-  });
-
+  // Time comes from the start moment, so a refresh does not give extra minutes
   useEffect(() => {
     if (phase !== "test") return;
-    if (timeLeft <= 0) return; // time's up, but we do NOT auto-submit
-    const id = setInterval(() => setTimeLeft((t) => (t > 0 ? t - 1 : 0)), 1000);
+    const id = setInterval(() => {
+      const used = Math.floor((Date.now() - startedAtRef.current) / 1000);
+      setTimeLeft(Math.max(0, TOTAL_SEC - used));
+    }, 1000);
     return () => clearInterval(id);
-  }, [phase, timeLeft]);
+  }, [phase]);
 
   const onChange = useCallback(
     (n, v) => {
@@ -181,101 +167,69 @@ export default function ReadingMainPage({
     },
     [vals, testId, saveAllAnswers], // Add `vals` to dependencies
   );
-  // eslint-disable-next-line react-hooks/preserve-manual-memoization
-  const handleSubmit = useCallback(async () => {
-    // 1. Calculate Score locally
-    const totalQuestions = Object.keys(ANSWER_KEY || {}).length;
-    let correctCount = 0;
-
-    Object.entries(ANSWER_KEY).forEach(([key, correctData]) => {
-      const studentAns = String(vals[key] || "")
-        .trim()
-        .toLowerCase();
-      const isRichFormat =
-        typeof correctData === "object" && correctData !== null;
-      const correctAnsRaw = isRichFormat ? correctData.answer : correctData;
-
-      let isCorrect = false;
-      if (Array.isArray(correctAnsRaw)) {
-        isCorrect = correctAnsRaw
-          .map((a) => String(a).trim().toLowerCase())
-          .includes(studentAns);
-      } else {
-        isCorrect =
-          studentAns === String(correctAnsRaw).trim().toLowerCase() &&
-          studentAns !== "";
-      }
-      if (isCorrect) correctCount++;
-    });
-
-    // Calculate Band (Approximate)
-    const getBand = (c, t) => {
-      const scaled = Math.round((c / t) * 40);
-      if (scaled >= 39) return "9.0";
-      if (scaled >= 37) return "8.5";
-      if (scaled >= 35) return "8.0";
-      if (scaled >= 33) return "7.5";
-      if (scaled >= 30) return "7.0";
-      if (scaled >= 27) return "6.5";
-      if (scaled >= 23) return "6.0";
-      if (scaled >= 19) return "5.5";
-      if (scaled >= 15) return "5.0";
-      if (scaled >= 13) return "4.5";
-      if (scaled >= 10) return "4.0";
-      return "3.5";
-    };
-    const band = getBand(correctCount, totalQuestions);
-    const timeSpentSeconds = TOTAL_SEC - timeLeft;
-
-    // 2. Save to Zustand (Local)
+  // Returns true once the answers are safely submitted
+  const submitTest = useCallback(async () => {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    const id = String(testId);
     const formattedAnswers = {};
     Object.entries(vals).forEach(([qNum, answer]) => {
       formattedAnswers[`question_${qNum}`] = answer;
     });
-    saveAllAnswers("reading", String(testId), formattedAnswers);
-    submitModule("reading", String(testId));
+    saveAllAnswers("reading", id, formattedAnswers);
 
-    if (!demo) {
-      try {
-        const data = await saveReadingAttemptToDB({
-          testId: testId,
+    try {
+      if (!demo) {
+        const { data } = await saveReadingAttemptToDB({
           testNumber: Number(testId),
-          testTitle: title,
-          score: correctCount,
-          totalQuestions,
-          band,
-          timeSpentSeconds,
-          answers: vals, // Optional: Store the raw answers
+          answers: vals,
+          timeSpentSeconds: TOTAL_SEC - timeLeft,
         });
-        console.log(data);
-      } catch (err) {
-        console.error("Failed to save attempt to DB:", err);
+        setServerKey(data.answerKey ?? {});
       }
+    } catch (err) {
+      console.error("Failed to submit:", err);
+      toast.error(
+        err?.response?.data?.message ??
+          "Could not submit. Your answers are saved on this device. Please try again.",
+      );
+      submittingRef.current = false;
+      return false;
     }
 
-    // 4. Show Result Modal
+    submitModule("reading", id);
     setPhase("done");
-    setShowResult(true);
-
+    submittingRef.current = false;
     sendGTMEvent({ event: "test_submitted", test_type: "reading" });
-  }, [
-    vals,
-    saveAllAnswers,
-    submitModule,
-    testId,
-    title,
-    ANSWER_KEY,
-    timeLeft,
-    demo,
-  ]);
+    return true;
+  }, [vals, saveAllAnswers, submitModule, testId, timeLeft, demo]);
+
+  const handleSubmit = useCallback(async () => {
+    if (await submitTest()) setShowResult(true);
+  }, [submitTest]);
+
+  const handleForcedExit = useCallback(async () => {
+    if (await submitTest()) {
+      router.push(testType === "demo" ? "/demo" : "/reading");
+    }
+  }, [submitTest, router, testType]);
 
   const handleRestart = useCallback(() => {
+    resetModule("reading", String(testId));
+    setServerKey(null);
     setVals({});
     setTimeLeft(TOTAL_SEC);
     setActivePassage(0);
     setShowResult(false);
     setPhase("intro");
-  }, []);
+  }, [resetModule, testId]);
+
+  const { guardedPush } = useExitGuard({
+    active: guardActive,
+    onConfirmExit: handleForcedExit,
+    message:
+      "Your Reading test is in progress. Leaving now will auto-submit your current answers.",
+  });
 
   // ── Scroll to question ──
   const scrollToQuestion = useCallback(
@@ -335,10 +289,7 @@ export default function ReadingMainPage({
       {/* ── INTRO ── */}
       {phase === "intro" && (
         <IntroModal
-          onStart={() => {
-            startModule("reading", testId);
-            setPhase("test");
-          }}
+          onStart={startFresh}
           num={testId}
           type={"reading"}
         />

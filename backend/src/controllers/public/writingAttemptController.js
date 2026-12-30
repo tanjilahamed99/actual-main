@@ -1,5 +1,7 @@
+const { fail } = require("../../utils/common");
 // src/controllers/public/writingAttemptController.js
 const WritingAttempt = require("../../models/WritingAttempt");
+const WritingTest = require("../../models/WritingTest");
 const { submitAttemptSchema } = require("../../validation/attemptValidation");
 
 /**
@@ -16,22 +18,30 @@ exports.submitAttempt = async (req, res) => {
   }
 
   try {
+    const test = await WritingTest.findOne({
+      testNumber: parsed.data.testNumber,
+      status: "published",
+    }).lean();
+    if (!test) return res.status(404).json({ success: false, message: "Test not found" });
+
     const attempt = await WritingAttempt.create({
       userId: req.user._id,
-      userName: req.user.name ?? "",
+      userName: req.user.fullName ?? "",
       userEmail: req.user.email ?? "",
-      testId: req.body.testId ?? null,
-      testNumber: parsed.data.testNumber,
-      testTitle: parsed.data.testTitle ?? "",
-      answers: parsed.data.answers,
+      testId: test._id,
+      testNumber: test.testNumber,
+      testTitle: test.title,
+      answers: parsed.data.answers.map((a) => ({
+        ...a,
+        wordCount: a.answer.trim().split(/\s+/).filter(Boolean).length,
+      })),
       status: "submitted",
       submittedAt: new Date(),
     });
 
     res.status(201).json({ success: true, attempt });
   } catch (err) {
-    console.error("[submitAttempt]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -63,7 +73,7 @@ exports.getMyAttempts = async (req, res) => {
     });
   } catch (err) {
     console.error("[getMyAttempts]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 /**
@@ -82,6 +92,6 @@ exports.getMyAttemptByTest = async (req, res) => {
     res.json({ success: true, attempt: attempt ?? null });
   } catch (err) {
     console.error("[getMyAttemptByTest]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };

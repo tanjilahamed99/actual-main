@@ -1,3 +1,4 @@
+const { fail } = require("../../utils/common");
 // src/controllers/admin/writingAttemptController.js
 const mongoose = require("mongoose");
 const WritingAttempt = require("../../models/WritingAttempt");
@@ -51,7 +52,7 @@ exports.getAllAttempts = async (req, res) => {
     });
   } catch (err) {
     console.error("[getAllAttempts]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -83,20 +84,29 @@ exports.markAttempt = async (req, res) => {
     });
   }
 
+  // IELTS rule: Task 2 counts twice as much as Task 1; rounded to a half band
+  const { marks } = parsed.data;
+  const weight = (m) => (m.partIndex === 1 ? 2 : 1);
+  const overallBand =
+    Math.round(
+      (marks.reduce((sum, m) => sum + m.overallBand * weight(m), 0) /
+        marks.reduce((sum, m) => sum + weight(m), 0)) * 2,
+    ) / 2;
+
   try {
     const attempt = await WritingAttempt.findByIdAndUpdate(
       req.params.id,
       {
         $set: {
           marks: parsed.data.marks,
-          overallBand: parsed.data.overallBand ?? null,
+          overallBand,
           generalFeedback: parsed.data.generalFeedback ?? "",
           status: "marked",
           markedAt: new Date(),
           markedBy: req.user._id,
         },
       },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     if (!attempt) return res.status(404).json({ message: "Not found" });
@@ -106,13 +116,13 @@ exports.markAttempt = async (req, res) => {
       if (attempt.userEmail) {
         await sendEmail({
           to: attempt.userEmail,
-          subject: `Your Writing Result is Ready! - Band ${attempt.overallBand || "N/A"}`,
+          subject: `Your Writing Result is Ready! - Band ${attempt.overallBand ?? "N/A"}`,
           html: getWritingMarkedTemplate(
             attempt.userName || "Student",
             attempt.testTitle || "Writing Test",
-            attempt.overallBand || "N/A",
+            attempt.overallBand ?? "N/A",
             attempt.generalFeedback || "",
-            "https://actual-ielts.strixdevs.com/dashboard", // ✅ Your website dashboard link
+            `${process.env.FRONTEND_URL || "https://actual-ielts.strixdevs.com"}/dashboard`,
           ),
         });
       }
@@ -125,7 +135,7 @@ exports.markAttempt = async (req, res) => {
     res.json({ success: true, attempt });
   } catch (err) {
     console.error("[markAttempt]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -154,6 +164,6 @@ exports.getAttemptStats = async (req, res) => {
     res.json({ success: true, stats: { total, pending, marked } });
   } catch (err) {
     console.error("[getAttemptStats]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };

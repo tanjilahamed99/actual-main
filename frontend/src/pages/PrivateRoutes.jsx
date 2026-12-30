@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { getMyData } from "@/actions/auth";
+import { useAuthStore } from "@/features/Useauthstore";
 
 function StatusScreen({ tone, title, message, icon }) {
   const tones = {
@@ -103,7 +104,7 @@ function LoadingScreen() {
   );
 }
 
-const PrivateRoute = ({ children, allowedRoles }) => {
+const PrivateRoute = ({ children, allowedRoles, allowUnapproved = false }) => {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthorized, setIsAuthorized] = useState(false);
@@ -112,10 +113,16 @@ const PrivateRoute = ({ children, allowedRoles }) => {
   useEffect(() => {
     let cancelled = false;
     const fetchUser = async () => {
-      const { data } = await getMyData();
-      if (cancelled) return;
-      setUser(data);
-      setIsLoading(false);
+      try {
+        const { data } = await getMyData();
+        if (cancelled) return;
+        setUser(data);
+        // keep the saved copy fresh, e.g. right after an admin approves
+        useAuthStore.setState({ user: data });
+      } catch {
+        // not logged in, or server unreachable: send to login below
+      }
+      if (!cancelled) setIsLoading(false);
     };
     fetchUser();
     return () => {
@@ -137,7 +144,7 @@ const PrivateRoute = ({ children, allowedRoles }) => {
 
     // Pending / rejected accounts get their own screen (handled below),
     // so there's nothing further to authorize here.
-    if (userStatus === "pending" || userStatus === "rejected") {
+    if (!allowUnapproved && user.role !== "admin" && (userStatus === "pending" || userStatus === "rejected")) {
       return;
     }
 
@@ -152,8 +159,9 @@ const PrivateRoute = ({ children, allowedRoles }) => {
   }, [user, allowedRoles, router, isLoading]);
 
   if (isLoading) return <LoadingScreen />;
-  if (user?.status === "pending") return <PendingPage />;
-  if (user?.status === "rejected") return <RejectedPage />;
+  const blocked = !allowUnapproved && user && user.role !== "admin";
+  if (blocked && user.status === "pending") return <PendingPage />;
+  if (blocked && user.status === "rejected") return <RejectedPage />;
   if (!isAuthorized) return null;
 
   return <>{children}</>;
@@ -165,6 +173,12 @@ export const AdminRoute = ({ children }) => (
 
 export const UserRoute = ({ children }) => (
   <PrivateRoute allowedRoles={["user", "admin"]}>{children}</PrivateRoute>
+);
+
+export const SignedInRoute = ({ children }) => (
+  <PrivateRoute allowedRoles={["user", "admin"]} allowUnapproved>
+    {children}
+  </PrivateRoute>
 );
 
 export default PrivateRoute;

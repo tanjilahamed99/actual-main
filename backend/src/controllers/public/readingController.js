@@ -1,3 +1,4 @@
+const { fail } = require("../../utils/common");
 const ReadingTest = require("../../models/ReadingTest");
 
 // GET /api/reading — list of published tests (lightweight, for catalog page)
@@ -11,7 +12,7 @@ exports.getAllPublishedReadingTest = async (req, res) => {
 
     res.json({ success: true, test: tests });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -22,10 +23,12 @@ exports.getPublishedReadingTest = async (req, res) => {
     const test = await ReadingTest.findOne({
       testNumber: req.params.id,
       status: "published",
-    }).lean();
+    })
+      .select("-answers") // the answer key never leaves before submission
+      .lean();
     if (!test) return res.status(404).json({ message: "Not found" });
     res.json({ success: true, test });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };

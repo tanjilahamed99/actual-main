@@ -1,401 +1,161 @@
-// app/dashboard/page.jsx
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, BookOpen, CheckCircle2, Clock, Loader2, Lock, PenLine, Target } from "lucide-react";
 import { useAuthStore } from "@/features/Useauthstore";
 import { useModuleTestStore } from "@/features/Useteststore";
-import { getAllReadingTest } from "@/actions/test";
-import {
-  BookOpen,
-  Flame,
-  Clock,
-  Target,
-  Lock,
-  ArrowRight,
-  CheckCircle2,
-  Circle,
-  TrendingUp,
-  Loader2,
-} from "lucide-react";
+import { getMyReadingAttempts } from "@/actions/test";
+import { getMyWritingAttempts } from "@/actions/writing";
 
 const STATUS_COPY = {
-  pending: {
-    title: "Your account is pending approval",
-    body: "An admin needs to approve your account before you can start reading tests. This usually doesn't take long.",
-  },
-  rejected: {
-    title: "Your account request was rejected",
-    body: "If you think this is a mistake, please reach out to support.",
-  },
-  suspended: {
-    title: "Your account has been suspended",
-    body: "Contact support for details on restoring access.",
-  },
+  pending: ["Waiting for approval", "An admin needs to approve your account before you can start tests. We will email you."],
+  rejected: ["Account not approved", "If you think this is a mistake, please contact support."],
 };
+
+const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
 export default function DashboardPage() {
   const user = useAuthStore((s) => s.user);
-  const { getSession } = useModuleTestStore();
+  const sessions = useModuleTestStore((s) => s.sessions);
+  const [reading, setReading] = useState(null);
+  const [writing, setWriting] = useState(null);
+  const [failed, setFailed] = useState(false);
 
-  const [tests, setTests] = useState([]);
-  const [loadingTests, setLoadingTests] = useState(true);
+  const approved = user?.role === "admin" || user?.status === "approved";
 
-  // ---- Fetch published tests (lightweight list) ----
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const { data } = await getAllReadingTest();
-        if (!cancelled && data?.success) setTests(data.test ?? []);
-      } catch (err) {
-        // 403 is fine — a pending user just sees the locked banner
-        console.error("dashboard: failed to load tests", err);
-      } finally {
-        if (!cancelled) setLoadingTests(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
-
-  // ---- Derive stats from real sessions ----
-  const stats = useMemo(() => {
-    const completed = tests
-      .map((t) => ({
-        test: t,
-        session: getSession("reading", t._id),
-      }))
-      .filter(({ session }) => session?.status === "completed");
-
-    const scores = completed
-      .map(({ session }) => session?.score ?? session?.band)
-      .filter((n) => typeof n === "number");
-
-    const avg = scores.length
-      ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1)
-      : "—";
-
-    const totalMinutes = completed.reduce(
-      (sum, { session }) => sum + (session?.timeSpentMinutes ?? 0),
-      0,
-    );
-    const hours = Math.floor(totalMinutes / 60);
-    const mins = totalMinutes % 60;
-    const timeStudied =
-      totalMinutes > 0 ? `${hours}h ${String(mins).padStart(2, "0")}m` : "—";
-
-    const streak = computeStreak(completed.map((c) => c.session));
-
-    return [
-      {
-        label: "Tests completed",
-        value: String(completed.length),
-        icon: CheckCircle2,
-      },
-      { label: "Average band score", value: avg, icon: Target },
-      { label: "Day streak", value: String(streak), icon: Flame },
-      { label: "Time studied", value: timeStudied, icon: Clock },
-    ];
-  }, [tests, getSession]);
-
-  // ---- Recent activity (last 4 completed attempts) ----
-  const recent = useMemo(() => {
-    return tests
-      .map((t) => ({ test: t, session: getSession("reading", t._id) }))
-      .filter(
-        ({ session }) =>
-          session?.status === "completed" && (session?.completedAt || session?.updatedAt),
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.session.completedAt ?? b.session.updatedAt) -
-          new Date(a.session.completedAt ?? a.session.updatedAt),
-      )
-      .slice(0, 4)
-      .map(({ test, session }) => ({
-        title: test.title ?? `Reading Test-${test.testNumber}`,
-        type: "Reading",
-        score: session?.score ?? session?.band ?? null,
-        date: new Date(
-          session.completedAt ?? session.updatedAt,
-        ).toISOString().slice(0, 10),
-        testNumber: test.testNumber,
-      }));
-  }, [tests, getSession]);
-
-  // ---- Next steps: unfinished tests + a completion goal ----
-  const nextSteps = useMemo(() => {
-    const notStarted = tests
-      .filter((t) => {
-        const s = getSession("reading", t._id);
-        return !s || s.status !== "completed";
+    if (!approved) return;
+    Promise.all([getMyReadingAttempts(), getMyWritingAttempts()])
+      .then(([r, w]) => {
+        setReading(r.data.attempts ?? []);
+        setWriting(w.data.attempts ?? []);
       })
-      .slice(0, 3)
-      .map((t) => ({
-        label: `Start ${t.title ?? `Reading Test-${t.testNumber}`}`,
-        href: `/reading/${t.testNumber}`,
-        done: false,
-      }));
+      .catch(() => setFailed(true));
+  }, [approved]);
 
-    const hasCompletedAny = tests.some(
-      (t) => getSession("reading", t._id)?.status === "completed",
-    );
+  if (!user) return null;
 
-    return [
-      ...notStarted,
-      {
-        label: "Complete at least 3 reading tests",
-        done: tests.filter(
-          (t) => getSession("reading", t._id)?.status === "completed",
-        ).length >= 3,
-      },
-      {
-        label: hasCompletedAny ? "Attempt a full mock test" : "Finish your first test",
-        done: false,
-      },
-    ].slice(0, 4);
-  }, [tests, getSession]);
+  const loading = approved && !failed && (!reading || !writing);
+  const rList = reading ?? [];
+  const wList = writing ?? [];
+  const bands = rList.map((a) => parseFloat(a.band)).filter(Number.isFinite);
+  const average = bands.length ? (bands.reduce((a, b) => a + b, 0) / bands.length).toFixed(1) : "—";
+  const minutes = Math.round(rList.reduce((s, a) => s + (a.timeSpentSeconds || 0), 0) / 60);
 
-  if (!user) return <LoadingShell />;
+  const unfinished = Object.entries(sessions)
+    .filter(([key, s]) => key.startsWith("reading:") && ["in-progress", "time-up"].includes(s.status))
+    .map(([key]) => key.split(":")[1]);
 
-  const isLocked = user.status && user.status !== "approved";
-  const initial = (user.name?.[0] ?? user.email?.[0] ?? "?").toUpperCase();
+  const stats = [
+    { label: "Reading tests done", value: rList.length, icon: CheckCircle2 },
+    { label: "Average reading band", value: average, icon: Target },
+    { label: "Essays submitted", value: wList.length, icon: PenLine },
+    { label: "Reading time", value: minutes ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : "—", icon: Clock },
+  ];
 
   return (
     <div className="min-h-screen bg-paper">
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 md:px-8">
-        {/* Header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4">
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-ink/15 bg-indigo-deep font-display text-xl text-paper">
-              {initial}
-            </span>
-            <div>
-              <h1 className="font-display text-2xl text-ink sm:text-3xl">
-                Welcome back{user.name ? `, ${user.name}` : ""}
-              </h1>
-              <p className="mt-1 text-sm text-muted">{user.email}</p>
-            </div>
-          </div>
+      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+        <Link href="/" className="text-xs text-muted hover:text-ink">← Home</Link>
+        <h1 className="mt-3 font-display text-2xl text-ink sm:text-3xl">
+          Welcome{user.fullName ? `, ${user.fullName}` : ""}
+        </h1>
+        <p className="mt-1 text-sm text-muted">{user.email}</p>
 
-          {user.status && (
-            <span
-              className={`self-start rounded-full px-3 py-1.5 font-mono text-xs capitalize sm:self-auto ${
-                user.status === "approved"
-                  ? "bg-sage-soft text-sage"
-                  : "bg-clay/10 text-clay"
-              }`}
-            >
-              {user.status}
-            </span>
-          )}
-        </div>
-
-        {/* Status banner for non-approved accounts */}
-        {isLocked && (
+        {!approved ? (
           <div className="mt-6 flex items-start gap-3 rounded-2xl border border-line bg-paper-raised p-5">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-clay" strokeWidth={1.8} />
+            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-clay" />
             <div>
-              <p className="font-medium text-ink">
-                {STATUS_COPY[user.status]?.title ?? "Your access is limited"}
-              </p>
-              <p className="mt-1 text-sm text-muted">
-                {STATUS_COPY[user.status]?.body ??
-                  "Contact support for more information."}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Stats grid */}
-        <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {stats.map((stat) => (
-            <div
-              key={stat.label}
-              className="rounded-2xl border border-line bg-paper-raised p-5"
-            >
-              <stat.icon className="h-5 w-5 text-indigo-deep" strokeWidth={1.8} />
-              <p className="mt-3 font-display text-2xl text-ink">
-                {loadingTests ? <Skeleton /> : stat.value}
-              </p>
-              <p className="mt-1 text-xs text-muted">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-8 grid gap-6 lg:grid-cols-3">
-          {/* Recent activity */}
-          <div className="rounded-2xl border border-line bg-paper-raised p-5 lg:col-span-2">
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-ink">Recent activity</h2>
-              <Link
-                href="/reading"
-                className="text-xs text-indigo-deep hover:underline"
-              >
-                View all
+              <p className="font-medium text-ink">{STATUS_COPY[user.status]?.[0] ?? "Limited access"}</p>
+              <p className="mt-1 text-sm text-muted">{STATUS_COPY[user.status]?.[1] ?? "Contact support."}</p>
+              <Link href="/demo" className="mt-3 inline-block text-sm font-medium text-indigo-deep underline">
+                Try a demo test while you wait
               </Link>
             </div>
-
-            <div className="mt-4 divide-y divide-line">
-              {loadingTests ? (
-                <EmptyRow text="Loading…" spinner />
-              ) : recent.length === 0 ? (
-                <EmptyRow text="No completed tests yet — take your first one to see it here." />
-              ) : (
-                recent.map((item) => (
-                  <Link
-                    key={item.title + item.date}
-                    href={`/reading/${item.testNumber}`}
-                    className="flex items-center justify-between py-3 transition-colors duration-200 hover:bg-paper/60 -mx-2 px-2 rounded-lg"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-deep/10 text-indigo-deep">
-                        <BookOpen className="h-4 w-4" strokeWidth={1.8} />
-                      </span>
-                      <div>
-                        <p className="text-sm text-ink">{item.title}</p>
-                        <p className="text-xs text-muted">
-                          {item.type} · {item.date}
-                        </p>
-                      </div>
-                    </div>
-                    {item.score != null && (
-                      <span className="rounded-full bg-gold-soft/40 px-2.5 py-1 font-mono text-xs text-gold">
-                        Band {item.score}
-                      </span>
-                    )}
-                  </Link>
-                ))
-              )}
-            </div>
           </div>
-
-          {/* Next steps + quick action */}
-          <div className="space-y-6">
-            <div className="rounded-2xl border border-line bg-paper-raised p-5">
-              <h2 className="font-semibold text-ink">Next steps</h2>
-              <div className="mt-4 space-y-3">
-                {loadingTests ? (
-                  <EmptyRow text="Loading…" spinner compact />
-                ) : nextSteps.length === 0 ? (
-                  <EmptyRow text="You're all caught up." compact />
-                ) : (
-                  nextSteps.map((step) => (
-                    <Link
-                      key={step.label}
-                      href={step.href ?? "#"}
-                      className={`flex items-center gap-2.5 text-sm ${
-                        step.href ? "hover:text-indigo-deep" : ""
-                      }`}
-                    >
-                      {step.done ? (
-                        <CheckCircle2
-                          className="h-4 w-4 shrink-0 text-sage"
-                          strokeWidth={1.8}
-                        />
-                      ) : (
-                        <Circle
-                          className="h-4 w-4 shrink-0 text-muted"
-                          strokeWidth={1.8}
-                        />
-                      )}
-                      <span
-                        className={
-                          step.done ? "text-muted line-through" : "text-ink"
-                        }
-                      >
-                        {step.label}
-                      </span>
-                    </Link>
-                  ))
-                )}
-              </div>
+        ) : (
+          <>
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <Action href="/reading" icon={BookOpen} title="Practise Reading" note="60 minutes, scored at once" />
+              <Action href="/writing" icon={PenLine} title="Practise Writing" note="Marked by an examiner" />
             </div>
 
-            <div className="rounded-2xl border border-line bg-paper-raised p-5">
-              <h2 className="font-semibold text-ink">Continue practicing</h2>
-              <p className="mt-1 text-sm text-muted">
-                Jump back into a reading test.
-              </p>
+            {unfinished.map((n) => (
+              <Link key={n} href={`/reading/${n}`} className="mt-3 flex items-center justify-between rounded-2xl border border-gold/40 bg-gold-soft/20 p-4 text-sm text-ink">
+                Continue Reading Test {n} <ArrowRight className="h-4 w-4" />
+              </Link>
+            ))}
 
-              {isLocked ? (
-                <button
-                  type="button"
-                  disabled
-                  className="mt-4 inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-full border border-line px-4 py-2.5 text-sm text-muted"
-                >
-                  <Lock className="h-3.5 w-3.5" strokeWidth={2} />
-                  Locked
-                </button>
-              ) : (
-                <Link
-                  href="/reading"
-                  className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-indigo-deep px-4 py-2.5 text-sm font-medium text-paper transition hover:bg-ink"
-                >
-                  Go to Reading
-                  <ArrowRight className="h-4 w-4" strokeWidth={2} />
-                </Link>
-              )}
+            {failed && <p className="mt-6 text-sm text-clay">Could not load your results. Please refresh the page.</p>}
+
+            <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {stats.map((s) => (
+                <div key={s.label} className="rounded-2xl border border-line bg-paper-raised p-4">
+                  <s.icon className="h-4 w-4 text-indigo-deep" />
+                  <p className="mt-2 font-display text-2xl text-ink">{loading ? "…" : s.value}</p>
+                  <p className="text-xs text-muted">{s.label}</p>
+                </div>
+              ))}
             </div>
-          </div>
-        </div>
+
+            <div className="mt-6 grid gap-6 lg:grid-cols-2">
+              <Results title="Reading results" loading={loading} empty="No results yet. Take your first test.">
+                {rList.slice(0, 8).map((a) => (
+                  <Result key={a._id} href={`/reading/${a.testNumber}`} title={a.testTitle || `Reading Test ${a.testNumber}`} date={day(a.submittedAt)} badge={`${a.score}/${a.totalQuestions} · Band ${a.band}`} />
+                ))}
+              </Results>
+              <Results title="Writing results" loading={loading} empty="No essays submitted yet.">
+                {wList.slice(0, 8).map((a) => (
+                  <Result key={a._id} href={`/writing/${a.testNumber}`} title={a.testTitle || `Writing Test ${a.testNumber}`} date={day(a.submittedAt)} badge={a.status === "marked" ? `Band ${a.overallBand ?? "—"}` : "Waiting for marking"} />
+                ))}
+              </Results>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-/* ---------------- helpers ---------------- */
-
-function computeStreak(sessions) {
-  const days = new Set(
-    sessions
-      .map((s) => s?.completedAt ?? s?.updatedAt)
-      .filter(Boolean)
-      .map((d) => new Date(d).toISOString().slice(0, 10)),
-  );
-
-  if (days.size === 0) return 0;
-
-  let streak = 0;
-  const today = new Date();
-  for (let i = 0; i < 365; i++) {
-    const d = new Date(today);
-    d.setDate(today.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    if (days.has(key)) streak++;
-    else if (i > 0) break; // first miss ends the streak
-  }
-  return streak;
-}
-
-function LoadingShell() {
+function Action({ href, icon: Icon, title, note }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-paper">
-      <Loader2 className="h-6 w-6 animate-spin text-muted" strokeWidth={2} />
-    </div>
+    <Link href={href} className="flex items-center gap-4 rounded-2xl bg-indigo-deep p-5 text-paper transition hover:bg-ink">
+      <Icon className="h-6 w-6 shrink-0" />
+      <span className="flex-1">
+        <span className="block font-medium">{title}</span>
+        <span className="block text-xs text-paper/70">{note}</span>
+      </span>
+      <ArrowRight className="h-4 w-4" />
+    </Link>
   );
 }
 
-function Skeleton() {
+function Results({ title, loading, empty, children }) {
   return (
-    <span className="inline-block h-7 w-16 animate-pulse rounded-md bg-line/40 align-middle" />
+    <section className="rounded-2xl border border-line bg-paper-raised p-5">
+      <h2 className="font-semibold text-ink">{title}</h2>
+      <div className="mt-2 divide-y divide-line">
+        {loading ? (
+          <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted" />
+        ) : children.length ? (
+          children
+        ) : (
+          <p className="py-6 text-sm text-muted">{empty}</p>
+        )}
+      </div>
+    </section>
   );
 }
 
-function EmptyRow({ text, spinner = false, compact = false }) {
+function Result({ href, title, date, badge }) {
   return (
-    <div
-      className={`flex items-center gap-2 text-sm text-muted ${
-        compact ? "" : "py-6"
-      }`}
-    >
-      {spinner && (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-      )}
-      {text}
-    </div>
+    <Link href={href} className="flex items-center justify-between gap-3 py-3 hover:bg-paper/60">
+      <span className="min-w-0">
+        <span className="block truncate text-sm text-ink">{title}</span>
+        <span className="block text-xs text-muted">{date}</span>
+      </span>
+      <span className="shrink-0 rounded-full bg-gold-soft/40 px-2.5 py-1 font-mono text-xs text-ink">{badge}</span>
+    </Link>
   );
 }

@@ -1,3 +1,4 @@
+const { escapeHtml } = require("./common");
 // src/utils/emailTemplate.js
 
 const WEBSITE_LINK = "https://actual-ielts.strixdevs.com"; // ✅ Your website
@@ -87,6 +88,7 @@ const wrapEmail = ({ title, preheader, content }) => `
 
 // ── 1. Forgot Password ──
 exports.getPasswordResetTemplate = (resetUrl, name) => {
+  name = escapeHtml(name);
   return wrapEmail({
     title: "Reset your password",
     preheader: "Click here to reset your Actual IELTS Questions password.",
@@ -116,6 +118,7 @@ exports.getPasswordResetTemplate = (resetUrl, name) => {
 
 // ── 2. Account Approved ──
 exports.getAccountApprovedTemplate = (name) => {
+  name = escapeHtml(name);
   return wrapEmail({
     title: "Account Approved!",
     preheader: "Your account is ready. Start your IELTS practice today.",
@@ -142,26 +145,42 @@ exports.getAccountApprovedTemplate = (name) => {
   });
 };
 
-// ── 3. Account Rejected ──
+// ── 3. Application not approved (new sign-ups) ──
 exports.getAccountRejectedTemplate = (name) => {
+  name = escapeHtml(name);
   return wrapEmail({
-    title: "Account Update",
-    preheader: "Update regarding your Actual IELTS Questions account.",
+    title: "Your registration",
+    preheader: "An update about your Actual IELTS Questions registration.",
     content: `
-      <h2 style="color: #111827; margin-top: 0; font-size: 24px; font-weight: 700;">Account Application Update</h2>
-      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Hi <strong>${name}</strong>,</p>
-      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">
-        Unfortunately, after reviewing your application, we are unable to approve your account at this time. 
-      </p>
-      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">
-        If you believe this is a mistake or if you need further clarification, please reach out to our support team directly on WhatsApp.
-      </p>
+      <h2 style="color: #111827; margin-top: 0; font-size: 22px; font-weight: 700;">About your registration</h2>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Thank you for registering with Actual IELTS Questions. We have reviewed your request and are not able to activate your account at this time.</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">If you think something is missing, or you would like us to look again, please contact our support team. We will be happy to help.</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Kind regards,<br>The Actual IELTS Questions Team</p>
+    `,
+  });
+};
+
+// ── 3b. Access removed (students who had access) ──
+exports.getAccessEndedTemplate = (name) => {
+  name = escapeHtml(name);
+  return wrapEmail({
+    title: "Your access has ended",
+    preheader: "Your access to Actual IELTS Questions has ended.",
+    content: `
+      <h2 style="color: #111827; margin-top: 0; font-size: 22px; font-weight: 700;">Your access has ended</h2>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Dear <strong>${name}</strong>,</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">We are writing to let you know that your access to Actual IELTS Questions has now ended. You will no longer be able to open the practice tests with this account.</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Thank you for practising with us. If you would like to renew your access, or you believe this was a mistake, please contact our support team.</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">We wish you every success in your IELTS exam.</p>
+      <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">Kind regards,<br>The Actual IELTS Questions Team</p>
     `,
   });
 };
 
 // ── 4. Account Deleted ──
 exports.getAccountDeletedTemplate = (name) => {
+  name = escapeHtml(name);
   return wrapEmail({
     title: "Account Deleted",
     preheader: "Your account has been removed from our system.",
@@ -180,6 +199,9 @@ exports.getAccountDeletedTemplate = (name) => {
 
 // ── 5. Writing Marked Email ──
 exports.getWritingMarkedTemplate = (name, testTitle, overallBand, generalFeedback, loginUrl) => {
+  name = escapeHtml(name);
+  testTitle = escapeHtml(testTitle);
+  generalFeedback = escapeHtml(generalFeedback);
   return wrapEmail({
     title: "Your Writing Test has been Marked",
     preheader: `You scored Band ${overallBand} on ${testTitle}.`,
@@ -210,7 +232,7 @@ exports.getWritingMarkedTemplate = (name, testTitle, overallBand, generalFeedbac
       ` : ""}
 
       <p style="color: #4b5563; font-size: 15px; line-height: 1.6;">
-        You can log in to your account to view the detailed breakdown of your score (Task Achievement, Coherence & Cohesion, Lexical Resource, and Grammar).
+        You can log in to your account to see the band and comments for each part.
       </p>
       
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 30px 0;">
@@ -224,4 +246,4 @@ exports.getWritingMarkedTemplate = (name, testTitle, overallBand, generalFeedbac
       </table>
     `,
   });
-};
+};

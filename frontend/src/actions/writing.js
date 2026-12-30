@@ -31,7 +31,6 @@ export async function listPublicWritingTests({
   page = 1,
   limit = 12,
 } = {}) {
-  console.log("listPublicWritingTests");
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (kind) params.set("kind", kind);
@@ -44,8 +43,6 @@ export async function listPublicWritingTests({
 }
 export const getPublicWritingTest = (testNumber) =>
   API.get(`/writing/${testNumber}`);
-export const scoreWritingAnswer = (testNumber, body) =>
-  API.post(`/writing/${testNumber}/score`, body);
 export const submitWritingAttempt = (testNumber, body) =>
   API.post(`/writing/${testNumber}/submit`, body);
 export const getMyWritingAttempts = () => API.get("/writing/my-attempts");

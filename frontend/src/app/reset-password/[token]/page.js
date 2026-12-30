@@ -18,8 +18,8 @@ export default function ResetPasswordPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     
-    if (password.length < 6) {
-      return toast.error("Password must be at least 6 characters");
+    if (password.length < 8) {
+      return toast.error("Password must be at least 8 characters");
     }
     if (password !== confirmPassword) {
       return toast.error("Passwords do not match");
@@ -111,4 +111,4 @@ export default function ResetPasswordPage() {
       </div>
     </div>
   );
-}
+}

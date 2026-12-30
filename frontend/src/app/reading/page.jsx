@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import Footer from "@/components/Footer";
 import { useModuleTestStore } from "@/features/Useteststore";
-import { getAllReadingTest } from "@/actions/test";
+import { getAllReadingTest, getMyReadingAttempts } from "@/actions/test";
 import { UserRoute } from "@/pages/PrivateRoutes";
 
 const PAGE_SIZE = 9;
@@ -17,6 +17,7 @@ function MainReadingPage() {
   const { getSession } = useModuleTestStore();
 
   const [readingData, setReadingData] = useState([]);
+  const [doneTests, setDoneTests] = useState(() => new Set());
   const [isVisible, setIsVisible] = useState(false);
 
   const urlQ = searchParams.get("q") ?? "";
@@ -36,7 +37,12 @@ function MainReadingPage() {
         setReadingData([...data.test]);
       }
     };
-    fetch();
+    fetch().catch(() => {});
+    getMyReadingAttempts()
+      .then(({ data }) =>
+        setDoneTests(new Set((data.attempts ?? []).map((a) => String(a.testNumber)))),
+      )
+      .catch(() => {});
   }, []);
 
   const [searchInput, setSearchInput] = useState(urlQ);
@@ -80,15 +86,13 @@ function MainReadingPage() {
       if (urlType !== "all" && test.type !== urlType) return false;
       if (urlPriority !== "all" && test.priority !== urlPriority) return false;
       if (urlStatus !== "all") {
-        const completed =
-          getSession("reading", String(test.testNumber))?.status ===
-          "completed";
+        const completed = doneTests.has(String(test.testNumber));
         if (urlStatus === "completed" && !completed) return false;
         if (urlStatus === "not-started" && completed) return false;
       }
       return true;
     });
-  }, [readingData, urlQ, urlType, urlPriority, urlStatus, getSession]);
+  }, [readingData, urlQ, urlType, urlPriority, urlStatus, doneTests]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTests.length / PAGE_SIZE));
   const currentPage = Math.min(urlPage, totalPages);
@@ -132,11 +136,8 @@ function MainReadingPage() {
 
   const completedCount = useMemo(
     () =>
-      readingData.filter(
-        (t) =>
-          getSession("reading", String(t.testNumber))?.status === "completed",
-      ).length,
-    [readingData, getSession],
+      readingData.filter((t) => doneTests.has(String(t.testNumber))).length,
+    [readingData, doneTests],
   );
 
   const selectClass =
@@ -300,7 +301,7 @@ function MainReadingPage() {
             {displayedTests.length > 0 ? (
               displayedTests.map((test, i) => {
                 const session = getSession("reading", String(test.testNumber));
-                const isCompleted = session?.status === "completed";
+                const isCompleted = doneTests.has(String(test.testNumber));
 
                 return (
                   <Link

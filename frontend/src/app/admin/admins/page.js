@@ -41,7 +41,7 @@ function avatarStyle(id) {
 
 // ─── Update Admin Modal ──────────────────────────────────────────────────────
 function UpdateAdminModal({ user, onClose, onSuccess }) {
-  const [name, setName] = useState(user.name);
+  const [name, setName] = useState(user.fullName ?? "");
   const [email, setEmail] = useState(user.email);
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -56,7 +56,7 @@ function UpdateAdminModal({ user, onClose, onSuccess }) {
       const { data } = await adminUpdateUser(user._id, payload);
       if (data.success) {
         toast.success("Admin updated successfully!");
-        onSuccess({ ...user, name, email });
+        onSuccess({ ...user, fullName: name, email });
         onClose();
       }
     } catch (err) {
@@ -188,10 +188,10 @@ function AdminRow({ admin, index, onDelete, onEdit }) {
       <td className="px-5 py-4">
         <div className="flex items-center gap-3">
           <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full font-display text-xs font-medium shadow-sm ${avatarStyle(admin._id)}`}>
-            {getInitials(admin.name)}
+            {getInitials(admin.fullName || admin.email)}
           </div>
           <div className="min-w-0">
-            <p className="truncate font-sans text-sm font-medium text-ink">{admin.name}</p>
+            <p className="truncate font-sans text-sm font-medium text-ink">{admin.fullName}</p>
             <p className="truncate font-mono text-[11px] text-muted">{admin.email}</p>
           </div>
         </div>
@@ -265,8 +265,8 @@ export default function AdminUsersPage() {
   const visible = admins.filter((a) => {
     return (
       !search ||
-      a.name.toLowerCase().includes(search.toLowerCase()) ||
-      a.email.toLowerCase().includes(search.toLowerCase())
+      ((a.fullName ?? "").toLowerCase()).includes(search.toLowerCase()) ||
+      ((a.email ?? "").toLowerCase()).includes(search.toLowerCase())
     );
   });
 
@@ -382,4 +382,4 @@ export default function AdminUsersPage() {
       </div>
     </div>
   );
-}
+}

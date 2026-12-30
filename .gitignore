@@ -1,23 +1,8 @@
-image# Node
 node_modules/
-dist/
-build/
-
-# Environment
+.next/
 .env
-
-# Python
-__pycache__/
-*.pyc
-
-# Logs
-logs/
+.env.*
+!.env.example
 *.log
-
-# OS
-.DS_Store
-
-image
-
-20 Topics Ideas for IELTS Task 2.pdf
-Crack IELTS Task 1 - Table.pdf
+backups/
+.vercel/

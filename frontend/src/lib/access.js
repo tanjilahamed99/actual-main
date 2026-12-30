@@ -11,7 +11,6 @@ export const ROUTES = [
   { href: "/", label: "Home", access: "public" },
   { href: "/demo", label: "Demo Test", access: "public" },
   { href: "/reading", label: "Reading", access: "approved" },
-  { href: "/listening", label: "Listening", access: "approved" }, // future
   { href: "/writing", label: "Writing", access: "approved" }, // future
   { href: "/dashboard", label: "Dashboard", access: "auth" },
   { href: "/admin", label: "Admin Panel", access: "admin" },

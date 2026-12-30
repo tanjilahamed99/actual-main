@@ -30,7 +30,7 @@ const skills = [
   {
     letter: "L",
     name: "Listening",
-    count: "2,480",
+    count: "Soon",
     icon: Headphones,
     desc: "Audio prompts and answer sheets exactly as they appeared in recent tests, complete with real accents and pacing.",
     accent: "from-emerald-500/10 to-teal-500/10 text-emerald-600 border-emerald-500/20 hover:border-emerald-500/40",
@@ -368,7 +368,7 @@ export default function Home() {
                           <IconComponent className="h-6 w-6" />
                         </div>
                         <span className={`rounded-full px-3 py-1 text-xs font-bold ${s.badge}`}>
-                          {s.count} Qs
+                          {s.count === "Soon" ? "Coming soon" : `${s.count} Qs`}
                         </span>
                       </div>
 
@@ -626,4 +626,4 @@ export default function Home() {
       <Footer />
     </div>
   );
-}
+}

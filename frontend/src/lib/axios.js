@@ -18,9 +18,12 @@ API.interceptors.response.use(
   (error) => {
     const status = error.response?.status;
 
-    if (status === 401 || status === 403) {
+    // 401 = session ended. 403 = logged in but not allowed, so stay logged in.
+    // A failed login attempt is not a session ending.
+    const isAuthForm = error.config?.url?.startsWith("/auth/login");
+    if (status === 401 && !isAuthForm) {
       useAuthStore.getState().clearAuth();
-      window.location.href = "/login";
+      if (window.location.pathname !== "/login") window.location.href = "/login";
     }
 
     return Promise.reject(error);

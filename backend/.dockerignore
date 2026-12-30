@@ -1,4 +1,9 @@
 node_modules
-# .env
+.env
+.env.*
+backups
+*.log
+*.bat
 .gitignore
 .vercel
+test

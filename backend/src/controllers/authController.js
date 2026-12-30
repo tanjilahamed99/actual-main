@@ -1,157 +1,133 @@
 const jwt = require("jsonwebtoken");
-const User = require("../models/User");
-const { v4: uuidv4 } = require("uuid");
 const crypto = require("crypto");
+const User = require("../models/User");
 const sendEmail = require("../config/sendEmail");
-const bcrypt = require("bcryptjs");
+const {
+  toPublicUser, isEmail, isStrongEnough, PASSWORD_RULE, fail,
+} = require("../utils/common");
 
-// Generate JWT
-const generateToken = (id) => {
-  return jwt.sign(id, process.env.AUTH_SECRET, { expiresIn: "7d" });
-};
+const generateToken = (payload) =>
+  jwt.sign(payload, process.env.AUTH_SECRET, { expiresIn: "7d" });
 
-// Register
+const sha256 = (v) => crypto.createHash("sha256").update(v).digest("hex");
+
 exports.register = async (req, res) => {
   try {
-    const { email, password, fullName } = req.body;
+    const { email, password, fullName, phone } = req.body ?? {};
 
-    if (!email || !password || !fullName) {
-      return res.status(400).json({ message: "Email and password required" });
+    if (typeof fullName !== "string" || !fullName.trim() || fullName.length > 100) {
+      return res.status(400).json({ message: "Please enter your name" });
     }
-
-    const existing = await User.findOne({ email });
-
-    if (existing) {
+    if (!isEmail(email)) {
+      return res.status(400).json({ message: "Please enter a valid email" });
+    }
+    if (!isStrongEnough(password)) {
+      return res.status(400).json({ message: PASSWORD_RULE });
+    }
+    if (await User.findOne({ email })) {
       return res.status(400).json({ message: "User already exists" });
     }
 
-    const sessionId = uuidv4();
-
+    const sessionId = crypto.randomUUID();
+    // Only these fields: role and status can never come from the request
     const user = new User({
       email,
       password,
-      fullName,
+      fullName: fullName.trim(),
+      phone: typeof phone === "string" ? phone.slice(0, 30) : undefined,
       activeSessionId: sessionId,
     });
-
     await user.save();
-    // remove password from output
-    const { password: _, ...userWithoutPass } = user.toObject();
 
     res.status(201).json({
-      user: userWithoutPass,
-      token: generateToken({
-        id: user._id,
-        email: user.email,
-        fullName: user.fullName,
-        sessionId,
-      }),
-    });
-  } catch (err) {
-    res.status(500).json({ message: err.message });
-  }
-};
-
-// Login
-exports.login = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-
-    const user = await User.findOne({ email })
-      .populate([{ path: "picture", strictPopulate: false }])
-      .populate([{ path: "endpoint", strictPopulate: false }]);
-    if (!user) return res.status(400).json({ message: "Invalid credentials" });
-
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch)
-      return res.status(400).json({ message: "Invalid credentials" });
-
-    // CREATE UNIQUE SESSION ID
-    const sessionId = uuidv4();
-
-    // SAVE IT TO DATABASE
-    user.activeSessionId = sessionId;
-
-    await user.save();
-
-    // remove password from output
-    const { password: _, ...userWithoutPass } = user.toObject();
-
-    res.json({
-      user: userWithoutPass,
+      user: toPublicUser(user),
       token: generateToken({ id: user._id, email: user.email, sessionId }),
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
 };
 
-// Profile (protected)
-exports.getProfile = async (req, res) => {
+exports.login = async (req, res) => {
   try {
-    const user = await User.findById(req.user._id).select("-password");
-    res.json(user);
+    const { email, password } = req.body ?? {};
+    if (typeof email !== "string" || typeof password !== "string") {
+      return res.status(400).json({ message: "Invalid credentials" });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user || !user.password || !(await user.comparePassword(password))) {
+      return res.status(400).json({ message: "Invalid credentials" });
+    }
+
+    const sessionId = crypto.randomUUID();
+    user.activeSessionId = sessionId;
+    await user.save();
+
+    res.json({
+      user: toPublicUser(user),
+      token: generateToken({ id: user._id, email: user.email, sessionId }),
+    });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    fail(res, err);
   }
+};
+
+exports.getProfile = async (req, res) => {
+  res.json(toPublicUser(req.user));
 };
 
 exports.forgotPassword = async (req, res) => {
+  // Same answer whether or not the email exists
+  const done = () =>
+    res.json({ success: true, message: "If that email is registered, a reset link has been sent." });
   try {
-    const user = await User.findOne({ email: req.body.email });
-    if (!user) return res.status(404).json({ message: "User not found" });
+    const { email } = req.body ?? {};
+    if (!isEmail(email)) return done();
+    const user = await User.findOne({ email });
+    if (!user) return done();
 
-    // Generate a random token
-    const resetToken = crypto.randomBytes(20).toString("hex");
-
-    // Hash it and save to DB (expires in 15 mins)
-    user.resetPasswordToken = crypto
-      .createHash("sha256")
-      .update(resetToken)
-      .digest("hex");
+    const resetToken = crypto.randomBytes(32).toString("hex");
+    user.resetPasswordToken = sha256(resetToken);
     user.resetPasswordExpire = Date.now() + 15 * 60 * 1000;
     await user.save();
 
-    // Send Email
     const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
-    await sendEmail({
-      to: user.email,
-      subject: "Password Reset Request",
-      html: `<p>You requested a password reset. Click the link below to reset your password. This link expires in 15 minutes.</p><a href="${resetUrl}">${resetUrl}</a>`,
-    });
-
-    res.json({ success: true, message: "Email sent" });
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: "Password Reset Request",
+        html: `<p>You requested a password reset. This link expires in 15 minutes.</p><a href="${resetUrl}">${resetUrl}</a>`,
+      });
+    } catch (mailErr) {
+      console.error("Reset email failed:", mailErr.message);
+    }
+    done();
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
 exports.resetPassword = async (req, res) => {
   try {
-    const resetToken = req.params.token;
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(resetToken)
-      .digest("hex");
-
+    const { password } = req.body ?? {};
+    if (!isStrongEnough(password)) {
+      return res.status(400).json({ message: PASSWORD_RULE });
+    }
     const user = await User.findOne({
-      resetPasswordToken: hashedToken,
+      resetPasswordToken: sha256(String(req.params.token)),
       resetPasswordExpire: { $gt: Date.now() },
     });
+    if (!user) return res.status(400).json({ message: "Invalid or expired token" });
 
-    if (!user)
-      return res.status(400).json({ message: "Invalid or expired token" });
-
-    // ✅ FIX: Just assign the plain password.
-    // The User model's pre('save') hook will hash it automatically.
-    user.password = req.body.password;
-
+    user.password = password; // hashed by the model's save hook
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
+    user.activeSessionId = null; // log out everywhere
     await user.save();
 
     res.json({ success: true, message: "Password reset successful" });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };

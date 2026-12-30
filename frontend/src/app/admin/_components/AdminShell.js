@@ -9,7 +9,6 @@ const nav = [
   { href: "/admin", label: "Dashboard", icon: "grid", exact: true },
   { href: "/admin/reading", label: "Reading", icon: "book" },
   { href: "/admin/passages", label: "Passages", icon: "layers" },
-  { href: "/admin/listening", label: "Listening", icon: "headphones" },
   // ✅ Add exact: true here
   { href: "/admin/writing", label: "Writing", icon: "pen", exact: true },
   { href: "/admin/writing/attempts", label: "Submissions", icon: "inbox" },
@@ -177,15 +176,14 @@ const titles = {
     "Passages",
     "Browse every passage across all reading tests — search by title, label, or test.",
   ],
-  "/admin/listening": [
-    "Listening questions",
-    "Review and manage reported Listening sets.",
-  ],
   "/admin/writing": [
     "Writing questions",
     "Review and manage reported Writing tasks.",
   ],
   "/admin/users": ["All users", "Review and update user details."],
+  "/admin/admins": ["Admins", "People who can manage this site."],
+  "/admin/reading-attempts": ["Reading results", "Every student's latest result per test."],
+  "/admin/writing/attempts": ["Submissions", "Student essays waiting to be marked."],
 };
 
 export default function AdminShell({ children }) {
@@ -273,44 +271,8 @@ export default function AdminShell({ children }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-              <button
-                type="button"
-                aria-label="Search"
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-ink/15 text-ink-soft transition-colors duration-200 hover:bg-paper-raised sm:hidden">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-4 w-4">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"
-                  />
-                </svg>
-              </button>
-              <div className="hidden items-center gap-2 rounded-full border border-line bg-paper-raised px-3.5 py-2 sm:flex">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-4 w-4 text-muted">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"
-                  />
-                </svg>
-                <input
-                  type="text"
-                  placeholder="Search…"
-                  className="w-32 bg-transparent font-sans text-sm text-ink placeholder:text-muted focus:outline-none lg:w-48"
-                />
-              </div>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gold font-display text-sm text-indigo-deep">
-                R
+                A
               </span>
             </div>
           </div>

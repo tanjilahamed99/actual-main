@@ -1,73 +1,69 @@
 const ReadingAttempt = require("../../models/ReadingAttempt");
+const ReadingTest = require("../../models/ReadingTest");
+const { scoreReading } = require("../../utils/readingScore");
+const { fail } = require("../../utils/common");
 
+const TEST_SECONDS = 60 * 60;
+
+// POST /api/reading/submit-attempt
+// The browser sends only its answers. Score and band are worked out here.
 exports.saveReadingAttempt = async (req, res) => {
   try {
-    const {
-      testId,
-      testNumber,
-      testTitle,
-      score,
-      totalQuestions,
-      band,
-      timeSpentSeconds,
-      answers,
-    } = req.body;
+    const { testNumber, answers, timeSpentSeconds } = req.body ?? {};
+    const entries =
+      answers && typeof answers === "object" && !Array.isArray(answers)
+        ? Object.entries(answers)
+        : null;
 
-    if (!req.user) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
+    if (!Number.isInteger(testNumber) || !entries || entries.length > 100) {
+      return res.status(400).json({ success: false, message: "Invalid payload" });
     }
 
-    // 1. Find the existing attempt (if any)
-    const existingAttempt = await ReadingAttempt.findOne({
-      userId: req.user._id,
-      testNumber: testNumber,
-    });
+    const test = await ReadingTest.findOne({ testNumber, status: "published" }).lean();
+    if (!test) return res.status(404).json({ success: false, message: "Test not found" });
 
-    let previousScores = [];
+    const cleanAnswers = Object.fromEntries(
+      entries.map(([k, v]) => [k, String(v ?? "").slice(0, 200)]),
+    );
+    const { score, totalQuestions, band } = scoreReading(cleanAnswers, test.answers);
 
-    // 2. If they already took this test, save their old score to history
-    if (existingAttempt) {
-      previousScores = [
-        ...existingAttempt.previousScores,
-        {
-          score: existingAttempt.score,
-          band: existingAttempt.band,
-          date: existingAttempt.submittedAt,
-        }
-      ];
-    }
+    const existing = await ReadingAttempt.findOne({ userId: req.user._id, testNumber });
+    const previousScores = existing
+      ? [
+          ...existing.previousScores,
+          { score: existing.score, band: existing.band, date: existing.submittedAt },
+        ].slice(-50)
+      : [];
 
-    // 3. Update the existing attempt OR create a new one
-    const updatedAttempt = await ReadingAttempt.findOneAndUpdate(
-      { userId: req.user._id, testNumber: testNumber },
+    const attempt = await ReadingAttempt.findOneAndUpdate(
+      { userId: req.user._id, testNumber },
       {
         $set: {
           userId: req.user._id,
-          userName: req.user.fullName || req.user.name || "Unknown",
+          userName: req.user.fullName || "Unknown",
           userEmail: req.user.email,
-          testId,
+          testId: String(testNumber),
           testNumber,
-          testTitle,
-          score,             // ✅ Overwrite with new score
+          testTitle: test.title,
+          score,
           totalQuestions,
-          band,              // ✅ Overwrite with new band
-          timeSpentSeconds,
-          answers,           // ✅ Overwrite with new answers
-          previousScores,    // ✅ Save the history
+          band,
+          timeSpentSeconds: Math.min(TEST_SECONDS, Math.max(0, Number(timeSpentSeconds) || 0)),
+          answers: cleanAnswers,
+          previousScores,
           submittedAt: Date.now(),
         },
       },
-      { upsert: true, new: true } // Upsert: Update or Insert
+      { upsert: true, returnDocument: "after" },
     );
 
-    res.status(201).json({ success: true, attempt: updatedAttempt });
+    // The answer key is released only now, for the review screen
+    res.status(201).json({ success: true, attempt, answerKey: test.answers });
   } catch (err) {
-    console.error("[saveReadingAttempt]", err);
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
-// Get the logged-in user's own history
 exports.getMyReadingAttempts = async (req, res) => {
   try {
     const attempts = await ReadingAttempt.find({ userId: req.user._id })
@@ -75,6 +71,6 @@ exports.getMyReadingAttempts = async (req, res) => {
       .lean();
     res.json({ success: true, attempts });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };

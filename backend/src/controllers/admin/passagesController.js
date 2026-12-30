@@ -1,3 +1,4 @@
+const { fail } = require("../../utils/common");
 const ReadingTest = require("../../models/ReadingTest");
 
 /**
@@ -130,7 +131,7 @@ exports.getAllPassages = async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
 };
 
@@ -194,6 +195,6 @@ exports.getDuplicatePassages = async (req, res) => {
       totalPassages,
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    fail(res, err);
   }
-};
+};
