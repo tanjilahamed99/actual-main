@@ -9,7 +9,7 @@ const nav = [
   { href: "/admin", label: "Dashboard", icon: "grid", exact: true },
   { href: "/admin/reading", label: "Reading", icon: "book" },
   { href: "/admin/passages", label: "Passages", icon: "layers" },
-  // ✅ Add exact: true here
+  // ✅ Add exact: true her
   { href: "/admin/writing", label: "Writing", icon: "pen", exact: true },
   { href: "/admin/writing/attempts", label: "Submissions", icon: "inbox" },
   { href: "/admin/users", label: "Users", icon: "user" },
