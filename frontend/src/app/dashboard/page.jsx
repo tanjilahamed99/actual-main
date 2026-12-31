@@ -2,15 +2,28 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, CheckCircle2, Clock, Loader2, Lock, PenLine, Target } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, Clock, Loader2, Lock, MessageCircle, PenLine, Target } from "lucide-react";
 import { useAuthStore } from "@/features/Useauthstore";
 import { useModuleTestStore } from "@/features/Useteststore";
 import { getMyReadingAttempts } from "@/actions/test";
 import { getMyWritingAttempts } from "@/actions/writing";
 
+const WHATSAPP_NUMBER = "8801625258542";
+const WHATSAPP_DISPLAY = "+880 1625 258542";
+
 const STATUS_COPY = {
-  pending: ["Waiting for approval", "An admin needs to approve your account before you can start tests. We will email you."],
-  rejected: ["Account not approved", "If you think this is a mistake, please contact support."],
+  pending: {
+    title: "Your account is waiting for approval",
+    text: "Thank you for registering. Our team is reviewing your account, and we will email you as soon as it is approved.",
+    help: "Want it approved faster, or have a question? Message us on WhatsApp.",
+    chat: "Hello, my account is waiting for approval.",
+  },
+  rejected: {
+    title: "Your account does not have access",
+    text: "Your account is not active at the moment, so practice tests are locked. This can happen if a registration was not approved or if access has ended.",
+    help: "To get or renew access, or if you think this is a mistake, contact us on WhatsApp.",
+    chat: "Hello, I need help with access to my account.",
+  },
 };
 
 const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
@@ -64,16 +77,7 @@ export default function DashboardPage() {
         <p className="mt-1 text-sm text-muted">{user.email}</p>
 
         {!approved ? (
-          <div className="mt-6 flex items-start gap-3 rounded-2xl border border-line bg-paper-raised p-5">
-            <Lock className="mt-0.5 h-5 w-5 shrink-0 text-clay" />
-            <div>
-              <p className="font-medium text-ink">{STATUS_COPY[user.status]?.[0] ?? "Limited access"}</p>
-              <p className="mt-1 text-sm text-muted">{STATUS_COPY[user.status]?.[1] ?? "Contact support."}</p>
-              <Link href="/demo" className="mt-3 inline-block text-sm font-medium text-indigo-deep underline">
-                Try a demo test while you wait
-              </Link>
-            </div>
-          </div>
+          <AccessNotice status={user.status} email={user.email} />
         ) : (
           <>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
@@ -113,6 +117,45 @@ export default function DashboardPage() {
             </div>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+function AccessNotice({ status, email }) {
+  const copy = STATUS_COPY[status] ?? STATUS_COPY.rejected;
+  const message = encodeURIComponent(`${copy.chat} My email is ${email}.`);
+
+  return (
+    <div className="mt-6 rounded-2xl border border-line bg-paper-raised p-5 sm:p-6">
+      <div className="flex items-start gap-3">
+        {status === "pending" ? (
+          <Clock className="mt-0.5 h-5 w-5 shrink-0 text-gold" />
+        ) : (
+          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-clay" />
+        )}
+        <div>
+          <p className="font-medium text-ink">{copy.title}</p>
+          <p className="mt-1 text-sm text-muted">{copy.text}</p>
+          <p className="mt-3 text-sm text-ink">{copy.help}</p>
+
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <a
+              href={`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#25D366] px-5 py-2.5 text-sm font-semibold text-[#0b2e17] transition hover:brightness-95"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Chat on WhatsApp
+            </a>
+            <span className="text-sm text-muted">{WHATSAPP_DISPLAY}</span>
+          </div>
+
+          <Link href="/demo" className="mt-4 inline-block text-sm font-medium text-indigo-deep underline">
+            Try a free demo test
+          </Link>
+        </div>
       </div>
     </div>
   );

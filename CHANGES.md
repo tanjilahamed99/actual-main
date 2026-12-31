@@ -11,7 +11,7 @@
 In `backend/`:
 
     node scripts/fix-plaintext-passwords.js         # lists affected accounts
-    node scripts/fix-plaintext-passwords.js --fix   # hashes them; their password stays the same
+    node scripts/fix-plaintext-passwords.js    # hashes them; their password stays the same
 
 Then check: log in as admin, open the dashboard, approve a test account, take one Reading test.
 
